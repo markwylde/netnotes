@@ -2,6 +2,9 @@
 
 Monorepo for the NetNotes app: two clients (React + Blazor) and a .NET API.
 
+## UI
+![NetNotes UI](./screenshot.png)
+
 ## Structure
 - `packages/client/`: Vite + React + TypeScript web client
 - `packages/client-blazor/`: Blazor WebAssembly client
