@@ -92,6 +92,15 @@ public class TagsController : ControllerBase
     public async Task<ActionResult<TagResponse>> CreateTag(CreateTagRequest request, CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized(new ApiErrorResponse("Invalid token."));
+        }
+        var userExists = await _db.Users.AnyAsync(user => user.Id == userId, cancellationToken);
+        if (!userExists)
+        {
+            return Unauthorized(new ApiErrorResponse("User not found. Please log in again."));
+        }
         var name = request.Name.Trim();
 
         var exists = await _db.Tags.AnyAsync(tag => tag.UserId == userId && tag.Name == name, cancellationToken);

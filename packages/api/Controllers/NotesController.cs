@@ -123,6 +123,15 @@ public class NotesController : ControllerBase
     public async Task<ActionResult<NoteResponse>> CreateNote(CreateNoteRequest request, CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized(new ApiErrorResponse("Invalid token."));
+        }
+        var userExists = await _db.Users.AnyAsync(user => user.Id == userId, cancellationToken);
+        if (!userExists)
+        {
+            return Unauthorized(new ApiErrorResponse("User not found. Please log in again."));
+        }
 
         if (request.FolderId.HasValue)
         {
@@ -184,6 +193,15 @@ public class NotesController : ControllerBase
     public async Task<ActionResult<NoteResponse>> UpdateNote(Guid id, UpdateNoteRequest request, CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized(new ApiErrorResponse("Invalid token."));
+        }
+        var userExists = await _db.Users.AnyAsync(user => user.Id == userId, cancellationToken);
+        if (!userExists)
+        {
+            return Unauthorized(new ApiErrorResponse("User not found. Please log in again."));
+        }
 
         if (request.FolderId.HasValue)
         {

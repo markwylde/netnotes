@@ -299,59 +299,39 @@ function App() {
   }
 
   const handleUpdateNote = (patch: Partial<Note>) => {
-    if (!selectedNoteId) {
+    if (!selectedNoteId || !selectedNote) {
       return
     }
 
-    let updatedNote: Note | null = null
-    setNotes((prev) =>
-      prev.map((note) => {
-        if (note.id !== selectedNoteId) {
-          return note
-        }
-        noteVersionRef.current[note.id] = (noteVersionRef.current[note.id] ?? 0) + 1
-        updatedNote = {
-          ...note,
-          ...patch,
-          updatedAt: new Date().toISOString(),
-        }
-        return updatedNote
-      }),
-    )
-
-    if (updatedNote) {
-      scheduleSave(updatedNote)
+    const updatedNote: Note = {
+      ...selectedNote,
+      ...patch,
+      updatedAt: new Date().toISOString(),
     }
+    noteVersionRef.current[updatedNote.id] = (noteVersionRef.current[updatedNote.id] ?? 0) + 1
+    setNotes((prev) => prev.map((note) => (note.id === selectedNoteId ? updatedNote : note)))
+
+    scheduleSave(updatedNote)
   }
 
   const handleToggleTag = (tagId: string) => {
-    if (!selectedNoteId) {
+    if (!selectedNoteId || !selectedNote) {
       return
     }
 
-    let updatedNote: Note | null = null
-    setNotes((prev) =>
-      prev.map((note) => {
-        if (note.id !== selectedNoteId) {
-          return note
-        }
-        noteVersionRef.current[note.id] = (noteVersionRef.current[note.id] ?? 0) + 1
-        const hasTag = note.tagIds.includes(tagId)
-        const nextTags = hasTag
-          ? note.tagIds.filter((id) => id !== tagId)
-          : [...note.tagIds, tagId]
-        updatedNote = {
-          ...note,
-          tagIds: nextTags,
-          updatedAt: new Date().toISOString(),
-        }
-        return updatedNote
-      }),
-    )
-
-    if (updatedNote) {
-      scheduleSave(updatedNote)
+    const hasTag = selectedNote.tagIds.includes(tagId)
+    const nextTags = hasTag
+      ? selectedNote.tagIds.filter((id) => id !== tagId)
+      : [...selectedNote.tagIds, tagId]
+    const updatedNote: Note = {
+      ...selectedNote,
+      tagIds: nextTags,
+      updatedAt: new Date().toISOString(),
     }
+    noteVersionRef.current[updatedNote.id] = (noteVersionRef.current[updatedNote.id] ?? 0) + 1
+    setNotes((prev) => prev.map((note) => (note.id === selectedNoteId ? updatedNote : note)))
+
+    scheduleSave(updatedNote)
   }
 
   const handleAddTag = async (name: string) => {
