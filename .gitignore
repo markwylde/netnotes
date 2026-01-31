@@ -1,0 +1,29 @@
+# OS
+.DS_Store
+
+# Node
+node_modules/
+.npm/
+.pnpm-store/
+.yarn/
+.yarnrc.yml
+.vite/
+dist/
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Docker
+*.env
+
+# Logs
+*.log
+
+# IDE
+.vscode/
+.idea/

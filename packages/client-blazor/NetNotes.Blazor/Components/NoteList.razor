@@ -1,0 +1,43 @@
+<div class="panel-content">
+    <div class="panel-header">
+        <h2>Notes</h2>
+        <button type="button" class="primary" @onclick="OnAdd">New note</button>
+    </div>
+    <div class="note-list">
+        @if (Notes.Count == 0)
+        {
+            <p class="empty">No notes yet.</p>
+        }
+        else
+        {
+            @foreach (var note in Notes)
+            {
+                <div class="note-row @(SelectedId == note.Id ? "active" : "")">
+                    <button type="button" class="note-card" @onclick="() => OnSelect.InvokeAsync(note.Id)">
+                        <div>
+                            <h3>@(string.IsNullOrWhiteSpace(note.Title) ? "Untitled note" : note.Title)</h3>
+                            <span>@FormatDate(note.UpdatedAt)</span>
+                        </div>
+                    </button>
+                    <button type="button" class="icon-button danger" @onclick="() => OnRemove.InvokeAsync(note.Id)">
+                        Delete
+                    </button>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<NoteResponse> Notes { get; set; } = Array.Empty<NoteResponse>();
+    [Parameter] public Guid? SelectedId { get; set; }
+    [Parameter] public EventCallback<Guid> OnSelect { get; set; }
+    [Parameter] public EventCallback OnAdd { get; set; }
+    [Parameter] public EventCallback<Guid> OnRemove { get; set; }
+
+    private string FormatDate(DateTimeOffset value)
+    {
+        var local = value.ToLocalTime();
+        return local.ToString("MMM dd, h:mm tt");
+    }
+}

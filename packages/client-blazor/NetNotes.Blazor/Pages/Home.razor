@@ -1,0 +1,533 @@
+@page "/"
+@implements IDisposable
+@inject ApiClient Api
+@inject LocalStorageService Storage
+@inject AppState AppState
+
+@if (!AppState.IsAuthenticated)
+{
+    <AuthPanel />
+}
+else
+{
+    <div class="app">
+        <header class="app-header">
+            <div class="brand">
+                <div class="brand-title">
+                    <span>NetNotes</span>
+                    <span class="brand-sub">Notes</span>
+                </div>
+                @if (isLoading || isSaving)
+                {
+                    <span class="status-pill">@(isLoading ? "Syncing" : "Saving")</span>
+                }
+            </div>
+            <div class="header-actions">
+                <span class="user-pill">@AppState.Email</span>
+                <button type="button" class="ghost" @onclick="HandleLogout">Log out</button>
+            </div>
+        </header>
+
+        @if (!string.IsNullOrWhiteSpace(error))
+        {
+            <div class="error-banner">@error</div>
+        }
+
+        <main class="app-grid">
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Folders</h2>
+                </div>
+                <div class="panel-content">
+                    <div class="inline-form folder-form">
+                        <input type="text"
+                               placeholder="@(selectedFolderId is null ? "New root folder" : "New subfolder")"
+                               @bind="newFolderName" />
+                        <button type="button" @onclick="HandleAddFolder">Add</button>
+                    </div>
+                    <FolderTree Folders="folders"
+                                SelectedId="selectedFolderId"
+                                OnSelect="HandleFolderSelect"
+                                OnRemove="HandleRemoveFolder" />
+                </div>
+            </section>
+
+            <section class="panel">
+                <NoteList Notes="visibleNotes"
+                          SelectedId="selectedNoteId"
+                          OnSelect="HandleNoteSelect"
+                          OnAdd="HandleAddNote"
+                          OnRemove="HandleRemoveNote" />
+            </section>
+
+            <section class="panel editor-panel">
+                <div class="panel-content">
+                    <MarkdownEditor Note="selectedNote"
+                                    Tags="tags"
+                                    OnTitleChanged="HandleTitleChange"
+                                    OnContentChanged="HandleContentChange"
+                                    OnToggleTag="HandleToggleTag" />
+                    <TagManager Tags="tags" OnAdd="HandleAddTag" OnRemove="HandleRemoveTag" />
+                </div>
+            </section>
+        </main>
+    </div>
+}
+
+@code {
+    private readonly List<FolderResponse> folders = new();
+    private readonly List<TagResponse> tags = new();
+    private readonly List<NoteResponse> notes = new();
+
+    private Guid? selectedFolderId;
+    private Guid? selectedNoteId;
+    private string newFolderName = string.Empty;
+    private bool isLoading;
+    private bool isSaving;
+    private string error = string.Empty;
+    private CancellationTokenSource? saveCts;
+    private readonly Dictionary<Guid, int> noteVersions = new();
+
+    private IReadOnlyList<NoteResponse> visibleNotes =>
+        selectedFolderId is null
+            ? notes
+            : notes.Where(n => n.FolderId == selectedFolderId).ToList();
+
+    private NoteResponse? selectedNote =>
+        selectedNoteId is null ? null : notes.FirstOrDefault(n => n.Id == selectedNoteId);
+
+    private bool hasLoadedSession;
+    private bool hasLoadedData;
+    private bool isLoadingData;
+
+    protected override void OnInitialized()
+    {
+        AppState.OnChange += HandleAppStateChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || hasLoadedSession)
+        {
+            return;
+        }
+
+        hasLoadedSession = true;
+        var token = await Storage.GetAsync("netnotes.token");
+        var email = await Storage.GetAsync("netnotes.email");
+        if (!string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(email))
+        {
+            AppState.SetSession(new AuthSession(token, email));
+            await LoadDataAsync();
+            hasLoadedData = true;
+        }
+    }
+
+    private void HandleAppStateChanged()
+    {
+        if (AppState.IsAuthenticated && !hasLoadedData)
+        {
+            hasLoadedData = true;
+            _ = LoadDataAsync();
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        if (!AppState.IsAuthenticated)
+        {
+            return;
+        }
+
+        if (isLoadingData)
+        {
+            return;
+        }
+        isLoadingData = true;
+        isLoading = true;
+        error = string.Empty;
+        try
+        {
+            var folderTask = Api.GetFoldersAsync(AppState.Token);
+            var tagTask = Api.GetTagsAsync(AppState.Token);
+            var noteTask = Api.GetNotesAsync(AppState.Token);
+            await Task.WhenAll(folderTask, tagTask, noteTask);
+
+            folders.Clear();
+            folders.AddRange(folderTask.Result);
+            tags.Clear();
+            tags.AddRange(tagTask.Result);
+            notes.Clear();
+            notes.AddRange(noteTask.Result);
+
+            noteVersions.Clear();
+            foreach (var note in notes)
+            {
+                noteVersions[note.Id] = 0;
+            }
+
+            selectedNoteId = notes.FirstOrDefault()?.Id;
+            selectedFolderId = null;
+        }
+        catch (ApiException ex)
+        {
+            if (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                await ForceLogoutAsync("Session expired. Please log in again.");
+                return;
+            }
+            error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+            isLoadingData = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task HandleLogout()
+    {
+        await Storage.RemoveAsync("netnotes.token");
+        await Storage.RemoveAsync("netnotes.email");
+        AppState.ClearSession();
+        folders.Clear();
+        tags.Clear();
+        notes.Clear();
+        selectedFolderId = null;
+        selectedNoteId = null;
+        hasLoadedData = false;
+    }
+
+    private async Task ForceLogoutAsync(string message)
+    {
+        await HandleLogout();
+        error = message;
+    }
+
+    private async Task HandleAddFolder()
+    {
+        if (string.IsNullOrWhiteSpace(newFolderName) || !AppState.IsAuthenticated)
+        {
+            return;
+        }
+
+        error = string.Empty;
+        try
+        {
+            var created = await Api.CreateFolderAsync(
+                AppState.Token,
+                new FolderUpdateRequest(newFolderName.Trim(), selectedFolderId)
+            );
+            folders.Add(created);
+            newFolderName = string.Empty;
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task HandleRemoveFolder(Guid id)
+    {
+        if (!AppState.IsAuthenticated)
+        {
+            return;
+        }
+
+        error = string.Empty;
+        try
+        {
+            await Api.DeleteFolderAsync(AppState.Token, id);
+            var ids = CollectFolderIds(id);
+            folders.RemoveAll(f => ids.Contains(f.Id));
+
+            for (var i = 0; i < notes.Count; i++)
+            {
+                var note = notes[i];
+                if (note.FolderId.HasValue && ids.Contains(note.FolderId.Value))
+                {
+                    notes[i] = note with { FolderId = null };
+                }
+            }
+
+            if (selectedFolderId.HasValue && ids.Contains(selectedFolderId.Value))
+            {
+                selectedFolderId = null;
+            }
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private HashSet<Guid> CollectFolderIds(Guid rootId)
+    {
+        var pending = new Stack<Guid>();
+        var collected = new HashSet<Guid>();
+        pending.Push(rootId);
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            if (!collected.Add(current))
+            {
+                continue;
+            }
+
+            foreach (var child in folders.Where(f => f.ParentFolderId == current))
+            {
+                pending.Push(child.Id);
+            }
+        }
+        return collected;
+    }
+
+    private void HandleFolderSelect(Guid? id)
+    {
+        selectedFolderId = id;
+        var visible = visibleNotes;
+        if (selectedNoteId is null || !visible.Any(n => n.Id == selectedNoteId))
+        {
+            selectedNoteId = visible.FirstOrDefault()?.Id;
+        }
+    }
+
+    private void HandleNoteSelect(Guid id)
+    {
+        selectedNoteId = id;
+    }
+
+    private async Task HandleAddNote()
+    {
+        if (!AppState.IsAuthenticated)
+        {
+            return;
+        }
+
+        error = string.Empty;
+        isSaving = true;
+        try
+        {
+            var note = await Api.CreateNoteAsync(AppState.Token, new NoteCreateRequest(
+                "Untitled note",
+                string.Empty,
+                selectedFolderId,
+                Array.Empty<Guid>()
+            ));
+            notes.Insert(0, note);
+            noteVersions[note.Id] = 0;
+            selectedNoteId = note.Id;
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task HandleRemoveNote(Guid id)
+    {
+        if (!AppState.IsAuthenticated)
+        {
+            return;
+        }
+
+        error = string.Empty;
+        isSaving = true;
+        try
+        {
+            await Api.DeleteNoteAsync(AppState.Token, id);
+            notes.RemoveAll(n => n.Id == id);
+            noteVersions.Remove(id);
+            if (selectedNoteId == id)
+            {
+                selectedNoteId = visibleNotes.FirstOrDefault()?.Id;
+            }
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private Task HandleTitleChange(string title)
+    {
+        if (selectedNote is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        UpdateNote(selectedNote with { Title = title, UpdatedAt = DateTimeOffset.UtcNow });
+        return Task.CompletedTask;
+    }
+
+    private Task HandleContentChange(string content)
+    {
+        if (selectedNote is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        UpdateNote(selectedNote with { Content = content, UpdatedAt = DateTimeOffset.UtcNow });
+        return Task.CompletedTask;
+    }
+
+    private Task HandleToggleTag(Guid tagId)
+    {
+        if (selectedNote is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        var tagLookup = tags.ToDictionary(t => t.Id, t => t.Name);
+        var hasTag = selectedNote.Tags.Any(t => t.Id == tagId);
+        var updatedTags = hasTag
+            ? selectedNote.Tags.Where(t => t.Id != tagId).ToList()
+            : selectedNote.Tags.Concat(new[] { new TagSummary(tagId, tagLookup[tagId]) }).ToList();
+
+        UpdateNote(selectedNote with { Tags = updatedTags, UpdatedAt = DateTimeOffset.UtcNow });
+        return Task.CompletedTask;
+    }
+
+    private void UpdateNote(NoteResponse updated)
+    {
+        for (var i = 0; i < notes.Count; i++)
+        {
+            if (notes[i].Id == updated.Id)
+            {
+                notes[i] = updated;
+                break;
+            }
+        }
+
+        noteVersions[updated.Id] = noteVersions.TryGetValue(updated.Id, out var version) ? version + 1 : 1;
+        _ = QueueSaveAsync(updated, noteVersions[updated.Id]);
+    }
+
+    private async Task QueueSaveAsync(NoteResponse note, int version)
+    {
+        if (!AppState.IsAuthenticated)
+        {
+            return;
+        }
+
+        saveCts?.Cancel();
+        saveCts?.Dispose();
+        saveCts = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(700, saveCts.Token);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+
+        isSaving = true;
+        try
+        {
+            var payload = new NoteUpdateRequest(
+                note.Title,
+                note.Content,
+                note.FolderId,
+                note.Tags.Select(t => t.Id).ToList()
+            );
+            var saved = await Api.UpdateNoteAsync(AppState.Token, note.Id, payload);
+            if (noteVersions.TryGetValue(note.Id, out var current) && current == version)
+            {
+                UpdateNoteFromSave(saved);
+            }
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void UpdateNoteFromSave(NoteResponse saved)
+    {
+        for (var i = 0; i < notes.Count; i++)
+        {
+            if (notes[i].Id == saved.Id)
+            {
+                notes[i] = saved;
+                break;
+            }
+        }
+    }
+
+    private async Task HandleAddTag(string name)
+    {
+        if (!AppState.IsAuthenticated)
+        {
+            return;
+        }
+
+        if (tags.Any(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        error = string.Empty;
+        try
+        {
+            var created = await Api.CreateTagAsync(AppState.Token, new TagCreateRequest(name));
+            tags.Add(created);
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task HandleRemoveTag(Guid id)
+    {
+        if (!AppState.IsAuthenticated)
+        {
+            return;
+        }
+
+        error = string.Empty;
+        try
+        {
+            await Api.DeleteTagAsync(AppState.Token, id);
+            tags.RemoveAll(t => t.Id == id);
+            for (var i = 0; i < notes.Count; i++)
+            {
+                var note = notes[i];
+                var updatedTags = note.Tags.Where(t => t.Id != id).ToList();
+                if (updatedTags.Count != note.Tags.Count)
+                {
+                    notes[i] = note with { Tags = updatedTags };
+                }
+            }
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public void Dispose()
+    {
+        AppState.OnChange -= HandleAppStateChanged;
+        saveCts?.Cancel();
+        saveCts?.Dispose();
+    }
+}

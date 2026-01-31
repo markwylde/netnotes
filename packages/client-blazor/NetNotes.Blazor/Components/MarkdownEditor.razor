@@ -1,0 +1,82 @@
+@using Markdig
+
+@if (Note is null)
+{
+    <div class="editor-empty">
+        <p>Select a note to start editing.</p>
+    </div>
+}
+else
+{
+    <div class="editor">
+        <div class="editor-header">
+            <input class="title-input" type="text" placeholder="Note title" value="@Note.Title" @oninput="HandleTitleChange" />
+            <div class="view-toggle" role="group" aria-label="Editor view">
+                <button type="button" class="@(view == EditorView.Write ? "active" : "")" @onclick="() => SetView(EditorView.Write)">Write</button>
+                <button type="button" class="@(view == EditorView.Preview ? "active" : "")" @onclick="() => SetView(EditorView.Preview)">Preview</button>
+            </div>
+        </div>
+        <div class="tag-selector">
+            <span>Tags</span>
+            <div class="tag-pills">
+                @if (Tags.Count == 0)
+                {
+                    <span class="muted">Create tags to attach.</span>
+                }
+                else
+                {
+                    @foreach (var tag in Tags)
+                    {
+                        var active = Note.Tags.Any(t => t.Id == tag.Id);
+                        <button type="button" class="tag-pill @(active ? "active" : "")" @onclick="() => OnToggleTag.InvokeAsync(tag.Id)">
+                            @tag.Name
+                        </button>
+                    }
+                }
+            </div>
+        </div>
+        <div class="editor-body">
+            @if (view == EditorView.Write)
+            {
+                <textarea class="editor-input" placeholder="Write your markdown here..." value="@Note.Content" @oninput="HandleContentChange"></textarea>
+            }
+            else
+            {
+                <div class="editor-preview">
+                    @if (string.IsNullOrWhiteSpace(Note.Content))
+                    {
+                        <p class="muted">Start typing to preview.</p>
+                    }
+                    else
+                    {
+                        @((MarkupString)Markdown.ToHtml(Note.Content))
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private enum EditorView
+    {
+        Write,
+        Preview
+    }
+
+    [Parameter] public NoteResponse? Note { get; set; }
+    [Parameter] public IReadOnlyList<TagResponse> Tags { get; set; } = Array.Empty<TagResponse>();
+    [Parameter] public EventCallback<string> OnTitleChanged { get; set; }
+    [Parameter] public EventCallback<string> OnContentChanged { get; set; }
+    [Parameter] public EventCallback<Guid> OnToggleTag { get; set; }
+
+    private EditorView view = EditorView.Write;
+
+    private void SetView(EditorView next) => view = next;
+
+    private Task HandleTitleChange(ChangeEventArgs args)
+        => OnTitleChanged.InvokeAsync(args.Value?.ToString() ?? string.Empty);
+
+    private Task HandleContentChange(ChangeEventArgs args)
+        => OnContentChanged.InvokeAsync(args.Value?.ToString() ?? string.Empty);
+}

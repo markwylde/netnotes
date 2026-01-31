@@ -1,0 +1,86 @@
+@inject ApiClient Api
+@inject LocalStorageService Storage
+@inject AppState AppState
+
+<div class="auth-panel">
+    <div class="auth-card">
+        <div class="auth-header">
+            <div class="brand-title">
+                <span>NetNotes</span>
+                <span class="brand-sub">Notes</span>
+            </div>
+            <p class="muted">Sign in to sync your notes everywhere.</p>
+        </div>
+
+        <div class="auth-tabs">
+            <button type="button" class="@(mode == AuthMode.Login ? "active" : "")" @onclick="() => SetMode(AuthMode.Login)">Login</button>
+            <button type="button" class="@(mode == AuthMode.Register ? "active" : "")" @onclick="() => SetMode(AuthMode.Register)">Register</button>
+        </div>
+
+        <form @onsubmit="HandleSubmit" @onsubmit:preventDefault>
+
+            <label>
+                Email
+                <InputText @bind-Value="email" type="email" placeholder="you@example.com" />
+            </label>
+
+            <label>
+                Password
+                <InputText @bind-Value="password" type="password" placeholder="••••••••" />
+            </label>
+
+            @if (!string.IsNullOrWhiteSpace(error))
+            {
+                <div class="error">@error</div>
+            }
+
+            <button type="submit" disabled="@isBusy">
+                @(isBusy ? "Working..." : mode == AuthMode.Login ? "Login" : "Create account")
+            </button>
+        </form>
+    </div>
+</div>
+
+@code {
+    private enum AuthMode
+    {
+        Login,
+        Register
+    }
+
+    private AuthMode mode = AuthMode.Login;
+    private string email = string.Empty;
+    private string password = string.Empty;
+    private string error = string.Empty;
+    private bool isBusy;
+
+    private void SetMode(AuthMode next)
+    {
+        mode = next;
+        error = string.Empty;
+    }
+
+    private async Task HandleSubmit()
+    {
+        error = string.Empty;
+        isBusy = true;
+        try
+        {
+            var response = mode == AuthMode.Login
+                ? await Api.LoginAsync(new AuthRequest(email, password))
+                : await Api.RegisterAsync(new AuthRequest(email, password));
+
+            await Storage.SetAsync("netnotes.token", response.Token);
+            await Storage.SetAsync("netnotes.email", response.User.Email);
+            AppState.SetSession(new AuthSession(response.Token, response.User.Email));
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+}

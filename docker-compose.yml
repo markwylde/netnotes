@@ -1,0 +1,71 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-netnotes}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-netnotes_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-netnotes}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./packages/api
+      dockerfile: ../../infra/api.Dockerfile
+      args:
+        BUILD_CONFIGURATION: ${API_BUILD_CONFIGURATION:-Release}
+        APP_PROJECT: ${API_PROJECT_PATH:-NetNotes.Api.csproj}
+        APP_DLL: ${API_DLL_NAME:-NetNotes.Api.dll}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${API_ENV:-Development}
+      ASPNETCORE_URLS: http://0.0.0.0:${API_HTTP_PORT:-8080}
+      ConnectionStrings__DefaultConnection: Host=${POSTGRES_HOST:-db};Port=5432;Database=${POSTGRES_DB:-netnotes};Username=${POSTGRES_USER:-netnotes};Password=${POSTGRES_PASSWORD:-netnotes_dev_password}
+      Jwt__Issuer: ${JWT_ISSUER:-netnotes-api}
+      Jwt__Audience: ${JWT_AUDIENCE:-netnotes-client}
+      Jwt__Key: ${JWT_KEY:-CHANGE_ME_SUPER_SECRET_KEY_AT_LEAST_32_CHARS_LONG}
+    ports:
+      - "${API_PORT:-8080}:${API_HTTP_PORT:-8080}"
+
+  client:
+    build:
+      context: ./packages/client
+      dockerfile: ../../infra/client.Dockerfile
+      target: ${CLIENT_BUILD_TARGET:-dev}
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:${API_PORT:-8080}}
+    ports:
+      - "${CLIENT_PORT:-5173}:5173"
+    profiles:
+      - client
+
+  client-blazor:
+    build:
+      context: .
+      dockerfile: infra/blazor.Dockerfile
+      args:
+        API_BASE_URL: ${BLAZOR_API_BASE_URL:-http://localhost:${API_PORT:-8080}}
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${BLAZOR_PORT:-5180}:80"
+    profiles:
+      - client
+
+volumes:
+  postgres_data:

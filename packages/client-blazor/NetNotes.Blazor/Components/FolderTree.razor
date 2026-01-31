@@ -1,0 +1,67 @@
+<div>
+    <div class="folder-row">
+        <button type="button" class="folder-item root @(SelectedId is null ? "active" : "")" @onclick="() => OnSelect.InvokeAsync(null)">
+            All Notes
+        </button>
+    </div>
+    @if (Folders is null || Folders.Count == 0)
+    {
+        <div class="folder-tree-empty">No folders yet.</div>
+    }
+    else
+    {
+        @RenderBranch(null, 0)
+    }
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<FolderResponse> Folders { get; set; } = Array.Empty<FolderResponse>();
+    [Parameter] public Guid? SelectedId { get; set; }
+    [Parameter] public EventCallback<Guid?> OnSelect { get; set; }
+    [Parameter] public EventCallback<Guid> OnRemove { get; set; }
+
+    private IEnumerable<FolderResponse> GetChildren(Guid? parentId)
+        => Folders.Where(f => f.ParentFolderId == parentId).OrderBy(f => f.Name);
+
+    private RenderFragment RenderBranch(Guid? parentId, int depth) => builder =>
+    {
+        var children = GetChildren(parentId).ToList();
+        if (children.Count == 0)
+        {
+            return;
+        }
+
+        var sequence = 0;
+        builder.OpenElement(sequence++, "ul");
+        builder.AddAttribute(sequence++, "class", "folder-tree");
+        builder.AddAttribute(sequence++, "style", $"padding-left: {depth * 12}px");
+
+        foreach (var folder in children)
+        {
+            builder.OpenElement(sequence++, "li");
+            builder.OpenElement(sequence++, "div");
+            builder.AddAttribute(sequence++, "class", "folder-row");
+
+            builder.OpenElement(sequence++, "button");
+            builder.AddAttribute(sequence++, "type", "button");
+            builder.AddAttribute(sequence++, "class", $"folder-item {(SelectedId == folder.Id ? "active" : "")}");
+            builder.AddAttribute(sequence++, "onclick", EventCallback.Factory.Create(this, () => OnSelect.InvokeAsync(folder.Id)));
+            builder.AddContent(sequence++, folder.Name);
+            builder.CloseElement();
+
+            builder.OpenElement(sequence++, "button");
+            builder.AddAttribute(sequence++, "type", "button");
+            builder.AddAttribute(sequence++, "class", "icon-button danger");
+            builder.AddAttribute(sequence++, "onclick", EventCallback.Factory.Create(this, () => OnRemove.InvokeAsync(folder.Id)));
+            builder.AddContent(sequence++, "Delete");
+            builder.CloseElement();
+
+            builder.CloseElement();
+
+            builder.AddContent(sequence++, RenderBranch(folder.Id, depth + 1));
+            builder.CloseElement();
+        }
+
+        builder.CloseElement();
+    };
+}

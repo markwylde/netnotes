@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NetNotes Notes</title>
+    <base href="/" />
+    <link rel="preload" id="webassembly" />
+    <link rel="stylesheet" href="css/app.css" />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <link href="NetNotes.Blazor.styles.css" rel="stylesheet" />
+    <script type="importmap"></script>
+    <script>
+        window.netnotesStorage = (function () {
+            function getStorage() {
+                try {
+                    if (window.localStorage) {
+                        localStorage.setItem('__netnotes_test__', '1');
+                        localStorage.removeItem('__netnotes_test__');
+                        return localStorage;
+                    }
+                } catch (e) {
+                }
+                try {
+                    return window.sessionStorage;
+                } catch (e) {
+                    return null;
+                }
+            }
+
+            return {
+                set: function (key, value) {
+                    var storage = getStorage();
+                    if (storage) {
+                        storage.setItem(key, value);
+                    }
+                },
+                get: function (key) {
+                    var storage = getStorage();
+                    return storage ? storage.getItem(key) : null;
+                },
+                remove: function (key) {
+                    var storage = getStorage();
+                    if (storage) {
+                        storage.removeItem(key);
+                    }
+                }
+            };
+        })();
+    </script>
+</head>
+
+<body>
+    <div id="app">
+        <svg class="loading-progress">
+            <circle r="40%" cx="50%" cy="50%" />
+            <circle r="40%" cx="50%" cy="50%" />
+        </svg>
+        <div class="loading-progress-text"></div>
+    </div>
+
+    <div id="blazor-error-ui">
+        An unhandled error has occurred.
+        <a href="." class="reload">Reload</a>
+        <span class="dismiss">🗙</span>
+    </div>
+    <script src="_framework/blazor.webassembly#[.{fingerprint}].js" autostart="false"></script>
+    <script>
+        function showRuntimeError(err) {
+            var pre = document.createElement('pre');
+            pre.style.whiteSpace = 'pre-wrap';
+            pre.style.padding = '16px';
+            pre.textContent = err?.stack || String(err);
+            document.body.appendChild(pre);
+        }
+
+        window.addEventListener('error', function (event) {
+            showRuntimeError(event.error || event.message);
+        });
+
+        window.addEventListener('unhandledrejection', function (event) {
+            showRuntimeError(event.reason || event);
+        });
+
+        (function bootBlazor() {
+            var attempts = 0;
+            function init() {
+                var blazor = window.Blazor;
+                if (!blazor) {
+                    attempts += 1;
+                    if (attempts > 50) {
+                        showRuntimeError('Blazor failed to load.');
+                        return;
+                    }
+                    setTimeout(init, 50);
+                    return;
+                }
+
+                if (blazor._internal && blazor._internal.dotNetCriticalError) {
+                    var originalError = blazor._internal.dotNetCriticalError;
+                    blazor._internal.dotNetCriticalError = function (message, stack) {
+                        showRuntimeError(message + "\\n" + (stack || ""));
+                        return originalError(message, stack);
+                    };
+                }
+
+                blazor.start({ logLevel: 1 }).catch(function (err) {
+                    console.error(err);
+                    showRuntimeError(err);
+                });
+            }
+            init();
+        })();
+    </script>
+</body>
+
+</html>
